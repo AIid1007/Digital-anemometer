@@ -1,0 +1,982 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#0b0f14" />
+<title>Anemometer</title>
+<style>
+  :root {
+    --bg: #0b0f14;
+    --panel: #131922;
+    --panel-2: #1a2230;
+    --ink: #e8edf4;
+    --ink-dim: #8a96a8;
+    --line: #243042;
+    --accent: #7fd4ff;
+    --warn: #ffb454;
+    --bad: #ff6b6b;
+    --good: #6fe1a8;
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+  body { min-height: 100dvh; padding: env(safe-area-inset-top) 14px env(safe-area-inset-bottom); max-width: 520px; margin: 0 auto; }
+  header { padding: 16px 0 6px; display: flex; align-items: baseline; justify-content: space-between; }
+  header h1 { font-size: 13px; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase; margin: 0; color: var(--ink-dim); }
+  header .ver { font-family: var(--mono); font-size: 11px; color: var(--ink-dim); }
+
+  .modes { display: flex; gap: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 4px; margin: 10px 0; }
+  .modes button { flex: 1; padding: 9px; background: transparent; color: var(--ink-dim); border: none; border-radius: 8px; font: 600 13px var(--sans); letter-spacing: 0.04em; cursor: pointer; }
+  .modes button.active { background: var(--panel-2); color: var(--ink); }
+
+  .gauge-wrap { position: relative; margin: 10px auto 4px; aspect-ratio: 1/1; max-width: 320px; }
+  svg.gauge { width: 100%; height: 100%; display: block; }
+  .gauge-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
+  .readout { font-family: var(--mono); font-size: clamp(40px, 12vw, 64px); font-weight: 500; letter-spacing: -0.02em; color: var(--ink); line-height: 1; font-variant-numeric: tabular-nums; }
+  .unit { font-family: var(--mono); font-size: 12px; color: var(--ink-dim); margin-top: 5px; letter-spacing: 0.18em; text-transform: uppercase; }
+  .beaufort { font-family: var(--mono); font-size: 10px; color: var(--ink-dim); margin-top: 8px; letter-spacing: 0.16em; text-transform: uppercase; }
+  .beaufort b { color: var(--accent); font-weight: 600; }
+
+  .units { display: flex; gap: 6px; justify-content: center; margin: 4px 0 12px; }
+  .units button { background: var(--panel); border: 1px solid var(--line); color: var(--ink-dim); padding: 7px 12px; border-radius: 999px; font: 600 11px var(--mono); letter-spacing: 0.12em; text-transform: uppercase; cursor: pointer; }
+  .units button.active { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+
+  /* Visualization stage */
+  .stage {
+    position: relative; aspect-ratio: 4/3; width: 100%; background: #000;
+    border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin-bottom: 10px;
+  }
+  .stage video, .stage canvas {
+    position: absolute; inset: 0; width: 100%; height: 100%; display: block;
+  }
+  .stage video { object-fit: cover; transform: scaleX(-1); }
+  .stage .placeholder {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: var(--ink-dim); font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase;
+    text-align: center; padding: 20px;
+  }
+  .stage .badge {
+    position: absolute; left: 10px; top: 10px; background: rgba(0,0,0,0.6); backdrop-filter: blur(8px);
+    color: var(--ink); font-family: var(--mono); font-size: 10px; letter-spacing: 0.12em;
+    text-transform: uppercase; padding: 5px 9px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.1);
+  }
+
+  .viz-toggles { display: flex; gap: 6px; margin-bottom: 10px; }
+  .viz-toggles button {
+    flex: 1; background: var(--panel); border: 1px solid var(--line); color: var(--ink-dim);
+    padding: 8px 4px; border-radius: 10px; font: 600 10px var(--mono); letter-spacing: 0.1em;
+    text-transform: uppercase; cursor: pointer;
+  }
+  .viz-toggles button.on { background: var(--panel-2); color: var(--ink); border-color: var(--accent); }
+  .viz-toggles button:disabled { opacity: 0.35; }
+
+  .controls { display: flex; gap: 8px; margin-bottom: 10px; }
+  .controls button { flex: 1; padding: 13px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: 600 13px var(--sans); letter-spacing: 0.04em; cursor: pointer; }
+  .controls button.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+  .controls button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 10px; }
+  .panel h2 { margin: 0 0 10px; font-size: 11px; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase; color: var(--ink-dim); }
+  .row { display: flex; justify-content: space-between; align-items: center; padding: 5px 0; font-size: 13px; }
+  .row .k { color: var(--ink-dim); font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; }
+  .row .v { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+  /* Charts */
+  .charts { display: grid; grid-template-columns: 1fr 130px; gap: 12px; }
+  .chart-card { background: var(--panel-2); border-radius: 10px; padding: 10px; border: 1px solid var(--line); }
+  .chart-card h3 { margin: 0 0 8px; font-size: 10px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-dim); }
+  .chart-card canvas { width: 100%; display: block; }
+  .timeline-canvas { height: 110px; }
+  .rose-canvas { aspect-ratio: 1/1; }
+  .rose-label { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 10px; color: var(--ink-dim); margin-top: 6px; letter-spacing: 0.08em; }
+
+  details { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 0; margin-bottom: 10px; }
+  details summary { padding: 13px; cursor: pointer; font-size: 11px; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase; color: var(--ink-dim); list-style: none; }
+  details summary::-webkit-details-marker { display: none; }
+  details[open] summary { border-bottom: 1px solid var(--line); }
+  details .body { padding: 14px; }
+  details label { display: block; font-size: 11px; color: var(--ink-dim); letter-spacing: 0.1em; text-transform: uppercase; margin: 10px 0 6px; font-family: var(--mono); }
+  details input[type="number"] { width: 100%; padding: 10px; background: var(--bg); border: 1px solid var(--line); color: var(--ink); border-radius: 8px; font: 500 16px var(--mono); }
+  details .cal-actions { display: flex; gap: 8px; margin-top: 12px; }
+  details .cal-actions button { flex: 1; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink); font: 600 12px var(--sans); cursor: pointer; }
+  details .cal-actions button.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+  details p.hint { color: var(--ink-dim); font-size: 12px; line-height: 1.5; margin: 8px 0; }
+
+  .status { font-family: var(--mono); font-size: 11px; color: var(--ink-dim); text-align: center; padding: 6px 0 12px; letter-spacing: 0.1em; }
+  .status.live { color: var(--good); }
+  .status.err { color: var(--bad); }
+
+  footer { text-align: center; padding: 14px 0 24px; color: var(--ink-dim); font-size: 10px; font-family: var(--mono); letter-spacing: 0.08em; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .stage canvas { animation: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Anemometer</h1>
+  <span class="ver">v2.0</span>
+</header>
+
+<div class="modes" role="tablist">
+  <button id="mode-mic" class="active" data-mode="mic">Microphone</button>
+  <button id="mode-cam" data-mode="cam">Camera</button>
+</div>
+
+<div class="gauge-wrap">
+  <svg class="gauge" viewBox="0 0 200 200" aria-hidden="true">
+    <defs>
+      <linearGradient id="arcGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#7fd4ff"/>
+        <stop offset="60%" stop-color="#ffb454"/>
+        <stop offset="100%" stop-color="#ff6b6b"/>
+      </linearGradient>
+    </defs>
+    <circle cx="100" cy="100" r="84" fill="none" stroke="#243042" stroke-width="8" stroke-linecap="round"
+            stroke-dasharray="395.84" stroke-dashoffset="0" transform="rotate(135 100 100)"
+            stroke-dashoffset="131.95"/>
+    <circle id="arc" cx="100" cy="100" r="84" fill="none" stroke="url(#arcGrad)" stroke-width="8" stroke-linecap="round"
+            stroke-dasharray="0 527.79" transform="rotate(135 100 100)"/>
+    <g stroke="#3a4a62" stroke-width="1.5" id="ticks"></g>
+  </svg>
+  <div class="gauge-center">
+    <div class="readout" id="readout">0.0</div>
+    <div class="unit" id="unitLabel">m/s</div>
+    <div class="beaufort">Beaufort <b id="beaufort">0</b> · <span id="beaufortName">Calm</span></div>
+  </div>
+</div>
+
+<div class="units">
+  <button data-unit="ms" class="active">m/s</button>
+  <button data-unit="kmh">km/h</button>
+  <button data-unit="mph">mph</button>
+</div>
+
+<!-- Live stage -->
+<div class="stage" id="stage">
+  <video id="preview" autoplay muted playsinline></video>
+  <canvas id="overlay"></canvas>
+  <div class="placeholder" id="placeholder">Tap Start to begin sensing</div>
+  <div class="badge" id="stageBadge" style="display:none;">Live</div>
+</div>
+
+<!-- Visualization toggles -->
+<div class="viz-toggles">
+  <button id="viz-arrows" class="on" data-viz="arrows">Flow arrows</button>
+  <button id="viz-heat" class="on" data-viz="heat">Heatmap</button>
+  <button id="viz-particles" class="on" data-viz="particles">Particles</button>
+</div>
+
+<div class="controls">
+  <button id="startBtn" class="primary">Start</button>
+  <button id="stopBtn" disabled>Stop</button>
+</div>
+
+<div class="status" id="status">Idle. Permission will be requested when you start.</div>
+
+<div class="panel">
+  <h2>Readings</h2>
+  <div class="row"><span class="k">Current</span><span class="v" id="r-cur">0.00 m/s</span></div>
+  <div class="row"><span class="k">Avg (10s)</span><span class="v" id="r-avg">0.00 m/s</span></div>
+  <div class="row"><span class="k">Peak</span><span class="v" id="r-max">0.00 m/s</span></div>
+  <div class="row"><span class="k">Direction</span><span class="v" id="r-dir">—</span></div>
+  <div class="row"><span class="k">Raw signal</span><span class="v" id="r-raw">—</span></div>
+</div>
+
+<div class="panel">
+  <h2>History</h2>
+  <div class="charts">
+    <div class="chart-card">
+      <h3>Speed · last 60 s</h3>
+      <canvas id="timeline" class="timeline-canvas" width="400" height="110"></canvas>
+    </div>
+    <div class="chart-card">
+      <h3>Wind rose</h3>
+      <canvas id="rose" class="rose-canvas" width="200" height="200"></canvas>
+      <div class="rose-label"><span>N</span><span id="dominant">—</span></div>
+    </div>
+  </div>
+</div>
+
+<details>
+  <summary>Calibration</summary>
+  <div class="body">
+    <p class="hint">
+      <b>Mic</b> mode reads low-frequency rumble (20–200 Hz) from wind on the microphone. <b>Camera</b> mode reads scene motion (point at moving leaves, flag, smoke, a candle). Both need calibration to be quantitative — preset gives a rough estimate; manual calibration is far more accurate.
+    </p>
+
+    <label>Preset profile</label>
+    <div class="cal-actions">
+      <button data-preset="indoor">Indoor / handheld</button>
+      <button data-preset="outdoor">Outdoor / exposed</button>
+    </div>
+
+    <label>Manual calibration</label>
+    <p class="hint">Expose the phone to a known steady wind (a fan at a measured speed, or another anemometer's reading). Wait for the reading to settle, enter the true speed, and tap Calibrate.</p>
+    <input type="number" id="trueSpeed" placeholder="True wind in m/s (e.g. 3.5)" step="0.1" min="0.1" />
+    <div class="cal-actions">
+      <button id="calibrateBtn" class="primary">Calibrate to current reading</button>
+      <button id="resetCalBtn">Reset</button>
+    </div>
+    <div class="row" style="margin-top: 12px;"><span class="k">Mic factor</span><span class="v" id="cf-mic">1.00</span></div>
+    <div class="row"><span class="k">Cam factor</span><span class="v" id="cf-cam">1.00</span></div>
+  </div>
+</details>
+
+<details>
+  <summary>How it works · Limits</summary>
+  <div class="body">
+    <p class="hint"><b>Mic.</b> Wind across the mic creates broadband rumble below ~200 Hz. The app FFTs the audio, sums band energy, subtracts a measured noise floor, and maps to m/s via a power curve.</p>
+    <p class="hint"><b>Camera.</b> A Lucas-Kanade-style optical flow runs on a low-res (80×60) version of the video. Per-cell motion vectors drive the flow arrows, frame-difference magnitude drives the heatmap, and the dominant vector is taken as in-frame wind direction.</p>
+    <p class="hint"><b>Direction.</b> The phone's compass (DeviceOrientation) tells which way the device faces. In camera mode this combines with the dominant optical-flow vector to give a real-world direction estimate. In mic mode only the phone's heading is shown — sound has no direction information. Compass permission is requested fresh each session and the sensor stops when you tap Stop.</p>
+    <p class="hint"><b>This is an estimator, not an instrument.</b> Useful for relative readings and observing flow patterns. Not for safety-critical decisions.</p>
+  </div>
+</details>
+
+<footer>No data leaves your device · <span id="modeFooter">mic</span> mode</footer>
+
+<script>
+(() => {
+  'use strict';
+
+  // ============== State ==============
+  const state = {
+    mode: 'mic',
+    unit: 'ms',
+    running: false,
+    rawSignal: 0,
+    speedMs: 0,
+    history: [],
+    rose: new Array(16).fill(0), // 16-sector wind rose, weighted speed
+    peak: 0,
+    direction: null,     // degrees 0..360, 0=N. null = unknown
+    compassHeading: null,
+    flowAngleInFrame: null, // radians, dominant optical flow direction
+    viz: { arrows: true, heat: true, particles: true },
+    cal: {
+      mic: parseFloat(localStorage.getItem('cal.mic') || '1'),
+      cam: parseFloat(localStorage.getItem('cal.cam') || '1'),
+    },
+    preset: localStorage.getItem('preset') || 'outdoor',
+    audioCtx: null, analyser: null, micStream: null,
+    camStream: null,
+    rafId: null,
+    flowField: null,     // [{u, v, mag}] per cell
+    heatField: null,     // [intensity] per cell
+    flowGrid: { cols: 16, rows: 12 },
+    prevGray: null,
+    particles: [],
+    orientHandler: null,
+  };
+
+  const PRESETS = {
+    indoor:  { mic: 0.6, cam: 0.7 },
+    outdoor: { mic: 1.0, cam: 1.0 },
+  };
+
+  const BEAUFORT = [
+    [0.3, 0, 'Calm'], [1.6, 1, 'Light air'], [3.4, 2, 'Light breeze'],
+    [5.5, 3, 'Gentle breeze'], [8.0, 4, 'Moderate breeze'], [10.8, 5, 'Fresh breeze'],
+    [13.9, 6, 'Strong breeze'], [17.2, 7, 'Near gale'], [20.8, 8, 'Gale'],
+    [24.5, 9, 'Strong gale'], [28.5, 10, 'Storm'], [32.7, 11, 'Violent storm'],
+    [999, 12, 'Hurricane'],
+  ];
+  const COMPASS_LABELS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+
+  // ============== DOM ==============
+  const $ = id => document.getElementById(id);
+  const readout = $('readout'), unitLabel = $('unitLabel');
+  const beaufortEl = $('beaufort'), beaufortNameEl = $('beaufortName');
+  const arc = $('arc'), statusEl = $('status');
+  const startBtn = $('startBtn'), stopBtn = $('stopBtn');
+  const preview = $('preview'), overlay = $('overlay');
+  const placeholder = $('placeholder'), stageBadge = $('stageBadge');
+  const rCur = $('r-cur'), rAvg = $('r-avg'), rMax = $('r-max'), rRaw = $('r-raw'), rDir = $('r-dir');
+  const cfMic = $('cf-mic'), cfCam = $('cf-cam');
+  const modeFooter = $('modeFooter');
+  const tlCanvas = $('timeline'), tlCtx = tlCanvas.getContext('2d');
+  const roseCanvas = $('rose'), roseCtx = roseCanvas.getContext('2d');
+  const dominantEl = $('dominant');
+
+  // Build gauge tick marks
+  const ticksG = $('ticks');
+  for (let i = 0; i <= 10; i++) {
+    const a = (135 + (i * 270 / 10)) * Math.PI / 180;
+    const x1 = 100 + Math.cos(a) * 92, y1 = 100 + Math.sin(a) * 92;
+    const x2 = 100 + Math.cos(a) * 98, y2 = 100 + Math.sin(a) * 98;
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    line.setAttribute('x1', x1); line.setAttribute('y1', y1);
+    line.setAttribute('x2', x2); line.setAttribute('y2', y2);
+    ticksG.appendChild(line);
+  }
+
+  // ============== Units ==============
+  const UNITS = {
+    ms:  { label: 'm/s',  factor: 1,        max: 30,  fmt: v => v.toFixed(1) },
+    kmh: { label: 'km/h', factor: 3.6,      max: 108, fmt: v => v.toFixed(1) },
+    mph: { label: 'mph',  factor: 2.23694,  max: 67,  fmt: v => v.toFixed(1) },
+  };
+  function fmtSpeed(ms) {
+    const u = UNITS[state.unit];
+    return `${u.fmt(ms * u.factor)} ${u.label}`;
+  }
+  function updateBeaufort(ms) {
+    for (const [thresh, num, name] of BEAUFORT) {
+      if (ms < thresh) { beaufortEl.textContent = num; beaufortNameEl.textContent = name; return; }
+    }
+  }
+  function compassLabel(deg) {
+    if (deg == null || Number.isNaN(deg)) return '—';
+    const idx = Math.round(((deg % 360) + 360) % 360 / 22.5) % 16;
+    return `${COMPASS_LABELS[idx]} ${Math.round(deg)}°`;
+  }
+  function avgWindow(ms) {
+    const now = performance.now();
+    const cutoff = now - ms;
+    const recent = state.history.filter(x => x.t >= cutoff);
+    if (!recent.length) return 0;
+    return recent.reduce((a, b) => a + b.v, 0) / recent.length;
+  }
+  function pushHistory(v, dir) {
+    const t = performance.now();
+    state.history.push({ t, v, dir });
+    while (state.history.length && state.history[0].t < t - 60000) state.history.shift();
+    if (dir != null && v > 0.05) {
+      const sector = Math.round(((dir % 360) + 360) % 360 / 22.5) % 16;
+      state.rose[sector] = state.rose[sector] * 0.99 + v * 0.05; // decay-weighted
+    }
+  }
+  function setStatus(text, kind='') {
+    statusEl.textContent = text;
+    statusEl.className = 'status ' + kind;
+  }
+
+  // ============== Main render ==============
+  function render() {
+    const u = UNITS[state.unit];
+    const v = state.speedMs * u.factor;
+    readout.textContent = u.fmt(v);
+    unitLabel.textContent = u.label;
+    updateBeaufort(state.speedMs);
+
+    const frac = Math.max(0, Math.min(1, state.speedMs / UNITS.ms.max));
+    const arcLen = 395.84;
+    const circ = 527.79;
+    arc.setAttribute('stroke-dasharray', `${arcLen * frac} ${circ}`);
+
+    rCur.textContent = fmtSpeed(state.speedMs);
+    rAvg.textContent = fmtSpeed(avgWindow(10000));
+    state.peak = Math.max(state.peak, state.speedMs);
+    rMax.textContent = fmtSpeed(state.peak);
+    rDir.textContent = compassLabel(state.direction);
+    rRaw.textContent = state.running ? state.rawSignal.toFixed(3) : '—';
+    cfMic.textContent = state.cal.mic.toFixed(2);
+    cfCam.textContent = state.cal.cam.toFixed(2);
+    modeFooter.textContent = state.mode;
+
+    drawTimeline();
+    drawRose();
+  }
+
+  // ============== Timeline chart ==============
+  function drawTimeline() {
+    const dpr = window.devicePixelRatio || 1;
+    const W = tlCanvas.width = tlCanvas.clientWidth * dpr;
+    const H = tlCanvas.height = tlCanvas.clientHeight * dpr;
+    const ctx = tlCtx;
+    ctx.clearRect(0, 0, W, H);
+
+    // Grid
+    ctx.strokeStyle = '#243042';
+    ctx.lineWidth = 1 * dpr;
+    for (let i = 1; i < 4; i++) {
+      const y = (H / 4) * i;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+    }
+
+    if (state.history.length < 2) return;
+    const now = performance.now();
+    const win = 60000;
+    const maxV = Math.max(0.5, ...state.history.map(h => h.v)) * 1.1;
+
+    ctx.beginPath();
+    ctx.strokeStyle = '#7fd4ff';
+    ctx.lineWidth = 2 * dpr;
+    let first = true;
+    for (const { t, v } of state.history) {
+      const x = W - ((now - t) / win) * W;
+      const y = H - (v / maxV) * H;
+      if (first) { ctx.moveTo(x, y); first = false; } else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    // Fill below
+    ctx.lineTo(W, H); ctx.lineTo(0, H);
+    ctx.closePath();
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, 'rgba(127,212,255,0.25)');
+    grad.addColorStop(1, 'rgba(127,212,255,0)');
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Scale label
+    ctx.fillStyle = '#8a96a8';
+    ctx.font = `${10 * dpr}px ui-monospace, monospace`;
+    ctx.fillText(`${UNITS[state.unit].fmt(maxV * UNITS[state.unit].factor)} ${UNITS[state.unit].label}`, 6 * dpr, 14 * dpr);
+  }
+
+  // ============== Wind rose ==============
+  function drawRose() {
+    const dpr = window.devicePixelRatio || 1;
+    const W = roseCanvas.width = roseCanvas.clientWidth * dpr;
+    const H = roseCanvas.height = roseCanvas.clientHeight * dpr;
+    const ctx = roseCtx;
+    ctx.clearRect(0, 0, W, H);
+    const cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 6 * dpr;
+
+    // Background rings
+    ctx.strokeStyle = '#243042'; ctx.lineWidth = 1 * dpr;
+    for (let r = 1; r <= 3; r++) { ctx.beginPath(); ctx.arc(cx, cy, R * r / 3, 0, Math.PI * 2); ctx.stroke(); }
+    // Cardinal lines
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - R); ctx.lineTo(cx, cy + R);
+    ctx.moveTo(cx - R, cy); ctx.lineTo(cx + R, cy);
+    ctx.stroke();
+
+    // Labels
+    ctx.fillStyle = '#8a96a8'; ctx.font = `${10 * dpr}px ui-monospace, monospace`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('N', cx, cy - R - 4 * dpr);
+
+    // Sectors
+    const maxR = Math.max(0.01, ...state.rose);
+    let domIdx = 0, domVal = 0;
+    for (let i = 0; i < 16; i++) {
+      const val = state.rose[i];
+      if (val > domVal) { domVal = val; domIdx = i; }
+      if (val < 0.05) continue;
+      const len = (val / maxR) * R;
+      const a1 = (i * 22.5 - 11.25 - 90) * Math.PI / 180;
+      const a2 = ((i + 1) * 22.5 - 11.25 - 90) * Math.PI / 180;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, len, a1, a2);
+      ctx.closePath();
+      const intensity = val / maxR;
+      const col = intensity > 0.66 ? 'rgba(255,107,107,0.7)'
+                : intensity > 0.33 ? 'rgba(255,180,84,0.7)'
+                : 'rgba(127,212,255,0.7)';
+      ctx.fillStyle = col;
+      ctx.fill();
+    }
+    dominantEl.textContent = domVal > 0.05 ? COMPASS_LABELS[domIdx] : '—';
+  }
+
+  // ============== Visualization layer ==============
+  function resizeOverlay() {
+    const dpr = window.devicePixelRatio || 1;
+    overlay.width = overlay.clientWidth * dpr;
+    overlay.height = overlay.clientHeight * dpr;
+  }
+  window.addEventListener('resize', resizeOverlay);
+
+  function drawOverlay() {
+    const ctx = overlay.getContext('2d');
+    const W = overlay.width, H = overlay.height;
+    ctx.clearRect(0, 0, W, H);
+    if (!state.running) return;
+
+    // Heatmap (camera mode only, real data)
+    if (state.viz.heat && state.mode === 'cam' && state.heatField) {
+      const { cols, rows } = state.flowGrid;
+      const cw = W / cols, ch = H / rows;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const v = state.heatField[r * cols + c];
+          if (v < 4) continue;
+          const a = Math.min(0.55, v / 60);
+          // Cool→warm gradient by intensity
+          const t = Math.min(1, v / 50);
+          const R = Math.round(127 + (255 - 127) * t);
+          const G = Math.round(212 - (212 - 107) * t);
+          const B = Math.round(255 - (255 - 107) * t);
+          ctx.fillStyle = `rgba(${R},${G},${B},${a})`;
+          // Mirror x because video is mirrored
+          ctx.fillRect(W - (c + 1) * cw, r * ch, cw, ch);
+        }
+      }
+    }
+
+    // Arrows (camera mode only, real data)
+    if (state.viz.arrows && state.mode === 'cam' && state.flowField) {
+      const { cols, rows } = state.flowGrid;
+      const cw = W / cols, ch = H / rows;
+      ctx.lineWidth = Math.max(1, W / 400);
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const f = state.flowField[r * cols + c];
+          if (!f || f.mag < 0.4) continue;
+          // mirror x
+          const cxp = W - (c + 0.5) * cw;
+          const cyp = (r + 0.5) * ch;
+          const scale = Math.min(cw, ch) * 0.9;
+          const ux = -f.u * scale; // mirror x
+          const uy = f.v * scale;
+          const m = Math.min(1, f.mag / 4);
+          ctx.strokeStyle = `rgba(127,212,255,${0.4 + 0.55 * m})`;
+          ctx.beginPath();
+          ctx.moveTo(cxp - ux/2, cyp - uy/2);
+          ctx.lineTo(cxp + ux/2, cyp + uy/2);
+          ctx.stroke();
+          // arrowhead
+          const ang = Math.atan2(uy, ux);
+          const hx = cxp + ux/2, hy = cyp + uy/2;
+          const ah = Math.min(cw, ch) * 0.18;
+          ctx.beginPath();
+          ctx.moveTo(hx, hy);
+          ctx.lineTo(hx - ah * Math.cos(ang - 0.5), hy - ah * Math.sin(ang - 0.5));
+          ctx.moveTo(hx, hy);
+          ctx.lineTo(hx - ah * Math.cos(ang + 0.5), hy - ah * Math.sin(ang + 0.5));
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Particles (both modes)
+    if (state.viz.particles) {
+      updateParticles(W, H);
+      for (const p of state.particles) {
+        const a = Math.min(0.8, p.life / 60);
+        ctx.fillStyle = `rgba(127,212,255,${a})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+        // motion streak
+        ctx.strokeStyle = `rgba(127,212,255,${a * 0.4})`;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - p.vx * 4, p.y - p.vy * 4);
+        ctx.stroke();
+      }
+    }
+  }
+
+  function updateParticles(W, H) {
+    const target = Math.min(60, Math.floor(20 + state.speedMs * 4));
+    while (state.particles.length < target) {
+      state.particles.push(spawnParticle(W, H));
+    }
+    // Determine direction in canvas: from optical flow if available, else from compass relative to view, else default left-to-right
+    let dirRad;
+    if (state.mode === 'cam' && state.flowAngleInFrame != null) {
+      // flow angle is in image coords (x right, y down); mirror x because preview mirrored
+      dirRad = Math.atan2(state.flowField ? avgFlowV() : 0, -avgFlowU());
+    } else {
+      // wind blowing left to right by default; speed scales velocity
+      dirRad = 0;
+    }
+    const speedPx = Math.max(0.5, state.speedMs * 4 + 1);
+    for (const p of state.particles) {
+      // Gentle steering toward dirRad
+      p.vx = p.vx * 0.9 + Math.cos(dirRad) * speedPx * 0.1;
+      p.vy = p.vy * 0.9 + Math.sin(dirRad) * speedPx * 0.1;
+      p.x += p.vx;
+      p.y += p.vy + Math.sin((p.x + p.life) * 0.05) * 0.3;
+      p.life--;
+      if (p.life <= 0 || p.x < -20 || p.x > W + 20 || p.y < -20 || p.y > H + 20) {
+        Object.assign(p, spawnParticle(W, H, dirRad));
+      }
+    }
+  }
+
+  function avgFlowU() {
+    if (!state.flowField) return 0;
+    let s = 0, n = 0;
+    for (const f of state.flowField) { if (f && f.mag > 0.4) { s += f.u; n++; } }
+    return n ? s / n : 0;
+  }
+  function avgFlowV() {
+    if (!state.flowField) return 0;
+    let s = 0, n = 0;
+    for (const f of state.flowField) { if (f && f.mag > 0.4) { s += f.v; n++; } }
+    return n ? s / n : 0;
+  }
+
+  function spawnParticle(W, H, dirRad) {
+    // spawn at edge opposite to direction
+    const d = dirRad ?? 0;
+    let x, y;
+    if (Math.cos(d) >= 0) { x = -10; y = Math.random() * H; }
+    else { x = W + 10; y = Math.random() * H; }
+    if (Math.abs(Math.sin(d)) > Math.abs(Math.cos(d))) {
+      x = Math.random() * W;
+      y = Math.sin(d) >= 0 ? -10 : H + 10;
+    }
+    return {
+      x, y,
+      vx: 0, vy: 0,
+      r: 1 + Math.random() * 2,
+      life: 60 + Math.floor(Math.random() * 120),
+    };
+  }
+
+  // ============== Mode + unit + viz toggles ==============
+  document.querySelectorAll('.modes button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (state.running) return;
+      document.querySelectorAll('.modes button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.mode = btn.dataset.mode;
+      // disable cam-only viz when in mic mode
+      $('viz-arrows').disabled = state.mode === 'mic';
+      $('viz-heat').disabled = state.mode === 'mic';
+      modeFooter.textContent = state.mode;
+    });
+  });
+  document.querySelectorAll('.units button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.units button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.unit = btn.dataset.unit;
+      render();
+    });
+  });
+  document.querySelectorAll('[data-viz]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.viz;
+      const mapKey = key === 'heat' ? 'heat' : key === 'arrows' ? 'arrows' : 'particles';
+      state.viz[mapKey] = !state.viz[mapKey];
+      btn.classList.toggle('on', state.viz[mapKey]);
+    });
+  });
+
+  // ============== Calibration ==============
+  document.querySelectorAll('[data-preset]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.preset = btn.dataset.preset;
+      localStorage.setItem('preset', state.preset);
+      setStatus(`Preset: ${state.preset}`);
+    });
+  });
+  $('calibrateBtn').addEventListener('click', () => {
+    const trueV = parseFloat($('trueSpeed').value);
+    if (!trueV || trueV <= 0) { setStatus('Enter a positive true wind speed first.', 'err'); return; }
+    if (state.speedMs <= 0.01) { setStatus('No current reading — start a session first.', 'err'); return; }
+    const factor = trueV / state.speedMs * (state.mode === 'mic' ? state.cal.mic : state.cal.cam);
+    if (state.mode === 'mic') { state.cal.mic = factor; localStorage.setItem('cal.mic', String(factor)); }
+    else { state.cal.cam = factor; localStorage.setItem('cal.cam', String(factor)); }
+    setStatus(`Calibrated ${state.mode} → factor ${factor.toFixed(2)}`, 'live');
+    render();
+  });
+  $('resetCalBtn').addEventListener('click', () => {
+    state.cal.mic = 1; state.cal.cam = 1;
+    localStorage.removeItem('cal.mic'); localStorage.removeItem('cal.cam');
+    setStatus('Calibration reset.');
+    render();
+  });
+
+  // ============== Compass / DeviceOrientation ==============
+  async function startCompass() {
+    try {
+      if (typeof DeviceOrientationEvent !== 'undefined' &&
+          typeof DeviceOrientationEvent.requestPermission === 'function') {
+        const res = await DeviceOrientationEvent.requestPermission();
+        if (res !== 'granted') return false;
+      }
+    } catch (e) { /* not iOS, ignore */ }
+    state.orientHandler = (e) => {
+      let heading = null;
+      if (typeof e.webkitCompassHeading === 'number') heading = e.webkitCompassHeading;
+      else if (typeof e.alpha === 'number') heading = (360 - e.alpha) % 360;
+      if (heading != null && !Number.isNaN(heading)) state.compassHeading = heading;
+    };
+    window.addEventListener('deviceorientation', state.orientHandler, true);
+    return true;
+  }
+  function stopCompass() {
+    if (state.orientHandler) {
+      window.removeEventListener('deviceorientation', state.orientHandler, true);
+      state.orientHandler = null;
+    }
+    state.compassHeading = null;
+  }
+
+  function updateDirection() {
+    if (state.mode === 'cam' && state.flowField) {
+      // dominant in-frame flow vector
+      let su = 0, sv = 0, n = 0;
+      for (const f of state.flowField) {
+        if (f && f.mag > 0.5) { su += f.u; sv += f.v; n++; }
+      }
+      if (n > 4) {
+        const ang = Math.atan2(sv, -su) * 180 / Math.PI; // mirror because video is mirrored
+        state.flowAngleInFrame = (ang + 360) % 360;
+        // ang=0 → moving rightward in user's view (east relative to phone facing).
+        if (state.compassHeading != null) {
+          // If phone faces heading H (north=0, east=90), and flow points "right" relative to phone (ang=0),
+          // that's a heading of H + 90 in world. So world dir = H + 90 + ang_offset_from_right
+          // Convert ang so that 0 means "right": ang as-is is the math angle (CCW from east), so direction in world = H + 90 - ang
+          const world = (state.compassHeading + 90 - ang + 360) % 360;
+          state.direction = world;
+        } else {
+          state.direction = null;
+        }
+      }
+    } else if (state.mode === 'mic') {
+      // No spatial info from sound — show phone heading only as "phone facing"
+      state.direction = state.compassHeading;
+    }
+  }
+
+  // ============== Mic method ==============
+  async function startMic() {
+    setStatus('Requesting microphone…');
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+    });
+    state.micStream = stream;
+    state.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = state.audioCtx.createMediaStreamSource(stream);
+    const analyser = state.audioCtx.createAnalyser();
+    analyser.fftSize = 2048;
+    analyser.smoothingTimeConstant = 0.7;
+    src.connect(analyser);
+    state.analyser = analyser;
+
+    const sampleRate = state.audioCtx.sampleRate;
+    const binHz = sampleRate / analyser.fftSize;
+    const lowBin = Math.max(1, Math.floor(20 / binHz));
+    const highBin = Math.min(analyser.frequencyBinCount - 1, Math.floor(200 / binHz));
+    const freqData = new Uint8Array(analyser.frequencyBinCount);
+
+    setStatus('Calibrating ambient noise floor (1.5s)…', 'live');
+    let floorSamples = [];
+    const floorStart = performance.now();
+    while (performance.now() - floorStart < 1500) {
+      analyser.getByteFrequencyData(freqData);
+      let s = 0; for (let i = lowBin; i <= highBin; i++) s += freqData[i];
+      floorSamples.push(s / (highBin - lowBin + 1));
+      await new Promise(r => setTimeout(r, 50));
+    }
+    floorSamples.sort((a, b) => a - b);
+    const noiseFloor = floorSamples[Math.floor(floorSamples.length * 0.5)];
+    setStatus('Listening · mic mode', 'live');
+
+    placeholder.style.display = 'none';
+    stageBadge.style.display = 'block';
+    stageBadge.textContent = 'Mic · particles';
+
+    const tick = () => {
+      analyser.getByteFrequencyData(freqData);
+      let sum = 0;
+      for (let i = lowBin; i <= highBin; i++) sum += freqData[i];
+      const mean = sum / (highBin - lowBin + 1);
+      const above = Math.max(0, mean - noiseFloor);
+      const normalised = above / Math.max(1, (255 - noiseFloor));
+      const base = PRESETS[state.preset].mic;
+      const speed = base * state.cal.mic * 30 * Math.pow(normalised, 1.6);
+      state.rawSignal = mean;
+      state.speedMs = Math.max(0, Math.min(60, speed));
+      updateDirection();
+      pushHistory(state.speedMs, state.direction);
+      drawOverlay();
+      render();
+      state.rafId = requestAnimationFrame(tick);
+    };
+    tick();
+  }
+  function stopMic() {
+    if (state.rafId) cancelAnimationFrame(state.rafId);
+    state.rafId = null;
+    if (state.micStream) state.micStream.getTracks().forEach(t => t.stop());
+    state.micStream = null;
+    if (state.audioCtx) { state.audioCtx.close().catch(()=>{}); }
+    state.audioCtx = null; state.analyser = null;
+  }
+
+  // ============== Camera method (optical flow) ==============
+  async function startCam() {
+    setStatus('Requesting camera…');
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment', width: { ideal: 640 }, height: { ideal: 480 } },
+      audio: false,
+    });
+    state.camStream = stream;
+    preview.srcObject = stream;
+    await preview.play();
+
+    const W = 80, H = 60;
+    const work = document.createElement('canvas');
+    work.width = W; work.height = H;
+    const wctx = work.getContext('2d', { willReadFrequently: true });
+    state.prevGray = null;
+    placeholder.style.display = 'none';
+    stageBadge.style.display = 'block';
+    stageBadge.textContent = 'Cam · live';
+    setStatus('Watching flow — point at moving leaves, flag, candle', 'live');
+
+    const { cols, rows } = state.flowGrid;
+    const cellW = W / cols, cellH = H / rows;
+
+    const tick = () => {
+      try {
+        wctx.drawImage(preview, 0, 0, W, H);
+        const img = wctx.getImageData(0, 0, W, H);
+        // Grayscale
+        const gray = new Float32Array(W * H);
+        for (let i = 0, j = 0; i < img.data.length; i += 4, j++) {
+          gray[j] = (img.data[i] + img.data[i+1] + img.data[i+2]) / 3;
+        }
+
+        let totalDiff = 0;
+        const flowField = new Array(cols * rows);
+        const heatField = new Float32Array(cols * rows);
+
+        if (state.prevGray) {
+          // Compute Ix, Iy on current frame, It from prev
+          // and Lucas-Kanade per cell using a 5x5-ish window
+          for (let cy = 0; cy < rows; cy++) {
+            for (let cx = 0; cx < cols; cx++) {
+              const x0 = Math.floor(cx * cellW + cellW / 2);
+              const y0 = Math.floor(cy * cellH + cellH / 2);
+              let Sxx = 0, Syy = 0, Sxy = 0, Sxt = 0, Syt = 0;
+              let cellDiff = 0, cellN = 0;
+              const half = 2;
+              for (let dy = -half; dy <= half; dy++) {
+                for (let dx = -half; dx <= half; dx++) {
+                  const x = x0 + dx, y = y0 + dy;
+                  if (x < 1 || x >= W - 1 || y < 1 || y >= H - 1) continue;
+                  const idx = y * W + x;
+                  const Ix = (gray[idx + 1] - gray[idx - 1]) * 0.5;
+                  const Iy = (gray[idx + W] - gray[idx - W]) * 0.5;
+                  const It = gray[idx] - state.prevGray[idx];
+                  Sxx += Ix * Ix;
+                  Syy += Iy * Iy;
+                  Sxy += Ix * Iy;
+                  Sxt += Ix * It;
+                  Syt += Iy * It;
+                  cellDiff += Math.abs(It);
+                  cellN++;
+                }
+              }
+              const det = Sxx * Syy - Sxy * Sxy;
+              let u = 0, v = 0;
+              if (det > 80) {
+                u = (-Syy * Sxt + Sxy * Syt) / det;
+                v = ( Sxy * Sxt - Sxx * Syt) / det;
+                // Clamp absurd values
+                u = Math.max(-5, Math.min(5, u));
+                v = Math.max(-5, Math.min(5, v));
+              }
+              const mag = Math.hypot(u, v);
+              flowField[cy * cols + cx] = { u, v, mag };
+              const meanDiff = cellN ? cellDiff / cellN : 0;
+              heatField[cy * cols + cx] = meanDiff;
+              totalDiff += meanDiff;
+            }
+          }
+          totalDiff /= (cols * rows);
+        }
+        state.flowField = flowField;
+        state.heatField = heatField;
+        state.prevGray = gray;
+
+        const normalised = Math.min(1, totalDiff / 30);
+        const base = PRESETS[state.preset].cam;
+        const speed = base * state.cal.cam * 30 * Math.pow(normalised, 1.4);
+        state.rawSignal = totalDiff;
+        state.speedMs = Math.max(0, Math.min(60, speed));
+        updateDirection();
+        pushHistory(state.speedMs, state.direction);
+        drawOverlay();
+        render();
+      } catch (e) { /* ignore */ }
+      state.rafId = requestAnimationFrame(tick);
+    };
+    tick();
+  }
+  function stopCam() {
+    if (state.rafId) cancelAnimationFrame(state.rafId);
+    state.rafId = null;
+    if (state.camStream) state.camStream.getTracks().forEach(t => t.stop());
+    state.camStream = null;
+    preview.srcObject = null;
+    state.prevGray = null;
+    state.flowField = null;
+    state.heatField = null;
+  }
+
+  // ============== Start / Stop ==============
+  startBtn.addEventListener('click', async () => {
+    if (state.running) return;
+    state.peak = 0;
+    state.history = [];
+    state.rose = new Array(16).fill(0);
+    state.particles = [];
+    resizeOverlay();
+
+    try {
+      const compassOk = await startCompass();
+      if (!compassOk) setStatus('Compass permission denied — direction unavailable.', 'err');
+
+      if (state.mode === 'mic') await startMic();
+      else await startCam();
+
+      state.running = true;
+      startBtn.disabled = true;
+      stopBtn.disabled = false;
+      document.querySelectorAll('.modes button').forEach(b => b.style.opacity = '0.5');
+    } catch (e) {
+      console.error(e);
+      const msg = (e && e.name === 'NotAllowedError')
+        ? 'Permission denied. Allow access and try again.'
+        : `Couldn't start: ${e && e.message || e}`;
+      setStatus(msg, 'err');
+      stopCompass();
+    }
+  });
+
+  stopBtn.addEventListener('click', () => {
+    if (!state.running) return;
+    if (state.mode === 'mic') stopMic(); else stopCam();
+    stopCompass();
+    state.running = false;
+    state.speedMs = 0;
+    state.rawSignal = 0;
+    state.direction = null;
+    state.particles = [];
+    startBtn.disabled = false;
+    stopBtn.disabled = true;
+    document.querySelectorAll('.modes button').forEach(b => b.style.opacity = '1');
+    setStatus('Stopped. All permissions released.');
+    placeholder.style.display = 'flex';
+    placeholder.textContent = 'Tap Start to begin sensing';
+    stageBadge.style.display = 'none';
+    // Clear overlay
+    overlay.getContext('2d').clearRect(0, 0, overlay.width, overlay.height);
+    render();
+  });
+
+  // Stop streams + release sensors if page hidden
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && state.running) stopBtn.click();
+  });
+  // Stop on unload (sensors released)
+  window.addEventListener('pagehide', () => {
+    if (state.running) {
+      if (state.mode === 'mic') stopMic(); else stopCam();
+      stopCompass();
+    }
+  });
+
+  // Initial
+  resizeOverlay();
+  render();
+})();
+</script>
+</body>
+</html>
